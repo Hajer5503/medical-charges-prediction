@@ -1,0 +1,1643 @@
+---
+title: "mini projet assurance"
+author: "Hajer Abdelkefi"
+date: "2025-12-01"
+output: 
+  pdf_document:
+        latex_engine: xelatex
+        number_sections: true
+header-includes:
+  - \usepackage[strings]{underscore}
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+  library(Hmisc)
+```
+\section{Comprehension du projet}
+
+\subsection{Problématique}
+
+Les compagnies d'assurance doivent prédire avec précision les charges médicales de leurs assurés pour fixer des primes adaptées et assurer leur rentabilité. L'estimation est complexe car les pathologies les plus coûteuses sont rares et apparemment aléatoires, mais certaines tendances existent selon les profils des assurés.
+
+\subsection{Solution proposée}
+
+Nous allons développer un modèle de régression pour prédire les charges médicales en utilisant quatre approches
+\begin{itemize}
+\item \textbf{Régression linéaire multiple classique}
+\item \textbf{Régression linéaire améliorée avec transformations et interactions} 
+\item \textbf{Régression pénalisée (Ridge et Lasso)}
+\item \textbf{Régression sur composantes principales} 
+\end{itemize}
+
+
+
+\subsection{Description des données}
+
+Le jeu de données \texttt{insurance.csv} contient 1338 observations avec 7 variables :
+
+\begin{itemize}
+  \item \textbf{Variables cibles}
+  \begin{itemize}
+    \item \textbf{charges} : Charges médicales annuelles facturées à l'assureur (variable quantitative continue)
+  \end{itemize}
+
+  \item \textbf{Variables expliquatives}
+  \begin{itemize}
+
+  \item \textbf{Variables quantitatives}
+    \begin{itemize}
+      \item \textbf{age} : Âge du patient (en années)
+      \item \textbf{bmi} : Indice de masse corporelle (IMC)
+    \end{itemize}
+
+  \item \textbf{Variables qualitatives}
+    \begin{itemize}
+      \item \textbf{children} : Nombre d'enfants/personnes à charge couverts
+    \end{itemize}
+
+  \item \textbf{Variables catégorielles}
+    \begin{itemize}
+      \item \textbf{sex} : Sexe du preneur d'assurance (homme/femme)
+      \item \textbf{smoker} : Statut tabagique (fumeur/non-fumeur)
+      \item \textbf{region} : Lieu de résidence (nord-est, nord-ouest, sud-est, sud-ouest)
+    \end{itemize}
+
+  \end{itemize}
+\end{itemize}
+
+ 
+
+\section{Analyse Univariée }
+
+\subsection{Préparation des données}
+
+\subsubsection{Exploration des données}
+
+```{r}
+##Importation des données
+
+insurance = read.table(file = file.choose(),sep = ";",dec = ".",header = TRUE)
+
+```
+
+```{r}
+##Premiers 5 lignes du dataset
+head(insurance)
+```
+
+```{r}
+View(insurance)
+```
+```{r}
+str(insurance)
+```
+
+```{r}
+## Résumé statistique
+summary(insurance)
+```
+
+```{r}
+## dimension du dataset
+dim(insurance)
+```
+
+
+```{r}
+attach(insurance)
+```
+
+ \subsubsection{Traitement des données dupliquées}
+```{r}
+any(duplicated(insurance))
+```
+ 
+```{r}
+cat("Nombre de doublons:", sum(duplicated(insurance)))
+
+```
+
+```{r}
+insurance = insurance[!duplicated(insurance), ]
+
+```
+
+ \subsubsection{Traitement des données manquantes }
+ 
+```{r}
+cat("Données manquantes totales:", sum(is.na(insurance)), "\n")
+```
+
+```{r}
+cat("Pourcentage de données manquantes :", sum(is.na(insurance))*100/prod(dim(insurance)))
+
+```
+  \subsubsection{Traitement des données aberrantes}
+  
+```{r}
+## Détection des données aberrantes par approche graphique (boite a moustache)
+# 1. Boxplot pour l'âge
+boxplot_age = boxplot(age, 
+                       main = "Boxplot - Âge",
+                       ylab = "Âge (années)",
+                       col = "lightblue",
+                       pch = 19,
+                       cex = 1)
+cat("=== Outliers pour l'âge ===\n")
+print(boxplot_age$out)
+
+# 2. Boxplot pour le BMI
+boxplot_bmi = boxplot(bmi, 
+                       main = "Boxplot - Indice de Masse Corporelle",
+                       ylab = "BMI",
+                       col = "lightgreen",
+                       pch = 19,
+                       cex = 1)
+cat("\n=== Outliers pour le BMI ===\n")
+print(boxplot_bmi$out)
+
+# 3. Boxplot pour le nombre d'enfants
+boxplot_children = boxplot(children, 
+                            main = "Boxplot - Nombre d'enfants",
+                            ylab = "Nombre d'enfants",
+                            col = "orange",
+                            pch = 19,
+                            cex = 1)
+cat("\n=== Outliers pour le nombre d'enfants ===\n")
+print(boxplot_children$out)
+
+# 4. Boxplot pour les charges
+boxplot_charges = boxplot(charges, 
+                           main = "Boxplot - Charges médicales",
+                           ylab = "Charges ($)",
+                           col = "pink",
+                           pch = 19,
+                           cex = 1)
+cat("\n=== Outliers pour les charges ===\n")
+print(boxplot_charges$out)
+```
+
+```{r}
+## Détection des données aberrantes par approche analytique (méthode IQR)
+
+# Méthode IQR pour l'âge
+Q1_age <- quantile(age, 0.25)
+Q3_age <- quantile(age, 0.75)
+IQR_age <- Q3_age - Q1_age
+Min_age <- Q1_age - 1.5 * IQR_age
+Max_age <- Q3_age + 1.5 * IQR_age
+l1_age <- which(age < Min_age | age > Max_age)
+
+cat("=== Analyse IQR pour l'âge ===\n")
+cat("Nombre d'outliers détectés:", length(l1_age), "\n")
+cat("Indices des outliers:", l1_age, "\n")
+cat("Valeurs des outliers:", age[l1_age], "\n")
+```
+```{r}
+# Méthode IQR pour le BMI
+Q1_bmi <- quantile(bmi, 0.25)
+Q3_bmi <- quantile(bmi, 0.75)
+IQR_bmi <- Q3_bmi - Q1_bmi
+Min_bmi <- Q1_bmi - 1.5 * IQR_bmi
+Max_bmi <- Q3_bmi + 1.5 * IQR_bmi
+l1_bmi <- which(bmi < Min_bmi | bmi > Max_bmi)
+
+cat("=== Analyse IQR pour le BMI ===\n")
+cat("Nombre d'outliers détectés:", length(l1_bmi), "\n")
+cat("Indices des outliers:", l1_bmi, "\n")
+cat("Valeurs des outliers:", bmi[l1_bmi], "\n")
+```
+```{r}
+# Méthode IQR pour le nombre d'enfants
+Q1_children <- quantile(children, 0.25)
+Q3_children <- quantile(children, 0.75)
+IQR_children <- Q3_children - Q1_children
+Min_children <- Q1_children - 1.5 * IQR_children
+Max_children <- Q3_children + 1.5 * IQR_children
+l1_children <- which(children < Min_children | children > Max_children)
+
+cat("=== Analyse IQR pour le nombre d'enfants ===\n")
+cat("Nombre d'outliers détectés:", length(l1_children), "\n")
+cat("Indices des outliers:", l1_children, "\n")
+cat("Valeurs des outliers:", children[l1_children], "\n")
+```
+```{r}
+# Méthode IQR pour les charges
+Q1_charges <- quantile(charges, 0.25)
+Q3_charges <- quantile(charges, 0.75)
+IQR_charges <- Q3_charges - Q1_charges
+Min_charges <- Q1_charges - 1.5 * IQR_charges
+Max_charges <- Q3_charges + 1.5 * IQR_charges
+l1_charges <- which(charges < Min_charges | charges > Max_charges)
+
+cat("=== Analyse IQR pour les charges ===\n")
+cat("Nombre d'outliers détectés:", length(l1_charges), "\n")
+cat("Pourcentage d'outliers:", length(l1_charges)/length(charges)*100, 2, "%\n")
+cat("5 premières valeurs d'outliers:", head(charges[l1_charges], 5), "\n")
+```
+
+```{r}
+## Traitement des valeurs aberrantes 
+
+# Fonction pour remplacer les outliers par NA
+remplacer_outliers_par_na = function(x) {
+  Q1 = quantile(x, 0.25, na.rm = TRUE)
+  Q3 = quantile(x, 0.75, na.rm = TRUE)
+  IQR_value = Q3 - Q1
+  Min = Q1 - 1.5 * IQR_value
+  Max = Q3 + 1.5 * IQR_value
+  x[x < Min | x > Max] = NA
+  return(x)
+}
+
+# Application aux variables explicatives (sauf charges)
+cat("=== Remplacer les outliers par NA ===\n")
+
+# Pour l'âge
+age = remplacer_outliers_par_na(age)
+cat("Valeurs NA dans l'âge:", sum(is.na(age)), "\n")
+
+# Pour le BMI
+bmi = remplacer_outliers_par_na(bmi)
+cat("Valeurs NA dans le BMI:", sum(is.na(bmi)), "\n")
+
+# Pour le nombre d'enfants
+children = remplacer_outliers_par_na(children)
+cat("Valeurs NA dans les enfants:", sum(is.na(children)), "\n")
+
+# Vérification du nombre total de NA
+cat("\nTotal de valeurs NA après remplacement:", sum(is.na(insurance)), "\n")
+```
+```{r}
+# Imputation par la moyenne ou médiane
+cat("=== Imputation des valeurs manquantes ===\n")
+
+# 1. Pour l'âge - imputation par la moyenne
+age = impute(age, fun = mean)
+cat("Âge après imputation par la moyenne - Valeurs NA:", sum(is.na(age)), "\n")
+
+# 2. Pour le BMI - imputation par la médiane (plus robuste)
+bmi = impute(bmi, fun = median)
+cat("BMI après imputation par la médiane - Valeurs NA:", sum(is.na(bmi)), "\n")
+
+# 3. Pour le nombre d'enfants - imputation par la médiane (variable discrète)
+
+# Imputation par la médiane (car variable discrète)
+children = impute(children, fun = median)
+cat("Enfants après imputation par la médiane - Valeurs NA:", sum(is.na(children)), "\n")
+
+```
+
+```{r}
+# Boxplots après traitement
+par(mfrow = c(2, 2))
+
+# 1. Âge après traitement
+boxplot(age, 
+        main = "Âge après imputation",
+        ylab = "Âge",
+        col = "lightblue",
+        pch = 19,
+        cex = 1)
+
+# 2. BMI après traitement
+boxplot(bmi, 
+        main = "BMI après imputation",
+        ylab = "BMI",
+        col = "lightgreen",
+        pch = 19,
+        cex = 1)
+
+# 3. Enfants après traitement
+boxplot(children, 
+        main = "Enfants après imputation",
+        ylab = "Nombre d'enfants",
+        col = "lightyellow",
+        pch = 19,
+        cex = 1)
+
+# 4. Charges (non traitées)
+boxplot(charges, 
+        main = "Charges (non traitées)",
+        ylab = "Charges ($)",
+        col = "lightcoral",
+        pch = 19,
+        cex = 1)
+```
+\subsection{ Étude de la distribution (normalité) des variables quantitatives}
+
+\subsubsection{Approche gaphique : Histogramme }
+
+```{r}
+
+# 1. Pour l'âge
+hist(age, 
+     breaks = 15, 
+     prob = TRUE, 
+     col = "lightblue", 
+     main = "Histogramme vs densité normale - Âge",
+     xlab = "Âge")
+curve(dnorm(x, mean = mean(age), sd = sd(age)), 
+      add = TRUE, col = "beige", lwd = 3)
+
+# 2. Pour le BMI
+hist(bmi, 
+     breaks = 15, 
+     prob = TRUE, 
+     col = "lightgreen", 
+     main = "Histogramme vs densité normale - BMI",
+     xlab = "BMI")
+curve(dnorm(x, mean = mean(bmi), sd = sd(bmi)), 
+      add = TRUE, col = "lightyellow", lwd = 3)
+
+
+# 3. Pour les charges
+hist(charges, 
+     breaks = 30, 
+     prob = TRUE, 
+     col = "red", 
+     main = "Histogramme vs densité normale - Charges",
+     xlab = "Charges ($)")
+curve(dnorm(x, mean = mean(charges), sd = sd(charges)), 
+      add = TRUE, col = "red", lwd = 3)
+```
+
+\subsubsection{Approche gaphique : QQ-plots }
+
+```{r}
+# 1. Pour l'age
+qqnorm(age,
+   datax = TRUE, 
+       col = "lightblue",
+       pch = 19, 
+       cex = 0.5,
+       main = "Droite de Henry - Âge")
+qqline(age, datax = TRUE, col = "pink", lwd = 3)
+
+# 2. Pour le BMI
+qqnorm(bmi, 
+       datax = TRUE, 
+       col = "lightgreen",
+       pch = 19, 
+       cex = 0.5,
+       main = "Droite de Henry - BMI")
+qqline(bmi, datax = TRUE, col = "pink", lwd = 3)
+
+# 4. Pour les charges
+qqnorm(charges, 
+       datax = TRUE, 
+       col = "beige",
+       pch = 19, 
+       cex = 0.5,
+       main = "Droite de Henry - Charges")
+qqline(charges, datax = TRUE, col = "lavender", lwd = 3)
+```
+\subsubsection{Test de Shapiro-Wilk }
+
+
+```{r}
+# Test de Shapiro-Wilk pour chaque variable quantitative
+cat("=== Tests de Shapiro-Wilk pour la normalité ===\n\n")
+
+# Fonction pour effectuer et afficher le test
+faire_test_shapiro = function(x, nom_variable) {
+  test = shapiro.test(x)
+  cat("Variable:", nom_variable, "\n")
+  cat("  Statistique W =", round(test$statistic, 4), "\n")
+  cat("  p-value =", format.pval(test$p.value, digits = 4), "\n")
+  
+  if(test$p.value == 0.05) {
+    cat("  Conclusion: On accepte H0. La variable est normalement distribuée.\n\n")
+  } else {
+    cat("  Conclusion: On rejette H0. La variable n'est pas normalement distribuée.\n\n")
+  }
+  
+  return(test)
+}
+
+# Application aux 3 variables quantitatives
+test_age = faire_test_shapiro(age, "Âge")
+test_bmi = faire_test_shapiro(bmi, "BMI")
+test_charges = faire_test_shapiro(charges, "Charges médicales")
+```
+\subsection{Étude des modalités des variables qualitatives}
+
+
+```{r}
+# 1. Pour le sexe
+cat("=== Variable: Sexe ===\n")
+table_sex = table(sex)
+print(table_sex)
+cat("\n")
+
+# 2. Pour le statut fumeur
+cat("=== Variable: Statut fumeur ===\n")
+table_smoker = table(smoker)
+print(table_smoker)
+cat("\n")
+
+# 3. Pour la région
+cat("=== Variable: Région ===\n")
+table_region = table(region)
+print(table_region)
+cat("\n")
+
+# 1. Pour les enfants 
+cat("=== Variable: Enfants ===\n")
+table_children = table(children)
+print(table_children)
+cat("\n")
+```
+```{r}
+## Diagrammes en barres
+
+# Sexe
+barplot(table(sex), 
+        main = "Sexe", 
+        col = c("lightblue", "pink"))
+
+# Statut fumeur
+barplot(table(smoker), 
+        main = "Fumeur", 
+        col = c("lightgreen", "lightgrey"))
+
+# Région
+barplot(table(region), 
+        main = "Région", 
+        col = rainbow(4),
+        las = 2)
+# Enfants
+barplot(table(children), 
+        main = "Enfant", 
+        col = rainbow(6),
+        las = 2)
+```
+\subsection{Résumé}
+```{r}
+# Distribution des variables quantitatives
+library(ggplot2)
+library(gridExtra)
+p1 <- ggplot(insurance, aes(x = age)) +
+  geom_histogram(fill = "lightblue", alpha = 0.7, bins = 15) +
+  labs(title = "Distribution de l'âge", x = "Âge", y = "Fréquence") +
+  theme_minimal()
+
+p2 <- ggplot(insurance, aes(x = bmi)) +
+  geom_histogram(fill = "lightgreen", alpha = 0.7, bins = 15) +
+  labs(title = "Distribution du BMI", x = "BMI", y = "Fréquence") +
+  theme_minimal()
+
+p3 <- ggplot(insurance, aes(x = charges)) +
+  geom_histogram(fill = "purple", alpha = 0.7, bins = 30) +
+  labs(title = "Distribution des charges", x = "Charges ($)", y = "Fréquence") +
+  theme_minimal()
+
+grid.arrange(p1, p2, p3, ncol = 2)
+
+# Distribution des variables qualitatives
+p4 <- ggplot(insurance, aes(x = sex)) +
+  geom_bar(fill = c("pink", "lightblue"), alpha = 0.7) +
+  labs(title = "Distribution par sexe", x = "Sexe", y = "Nombre") +
+  theme_minimal()
+
+p5 <- ggplot(insurance, aes(x = smoker)) +
+  geom_bar(fill = c("lightgreen", "lightyellow"), alpha = 0.7) +
+  labs(title = "Distribution par statut fumeur", x = "Fumeur", y = "Nombre") +
+  theme_minimal()
+
+p6 <- ggplot(insurance, aes(x = region)) +
+  geom_bar(fill = rainbow(4), alpha = 0.7) +
+  labs(title = "Distribution par région", x = "Région", y = "Nombre") +
+  theme_minimal()
+
+p7 <- ggplot(insurance, aes(x = children)) +
+  geom_bar(fill = "orange", alpha = 0.7) +
+  labs(title = "Distribution du nombre d'enfants", x = "Nombre d'enfants", y = "Nombre") +
+  theme_minimal()
+
+grid.arrange(p4, p5, p6, p7, ncol = 2)
+```
+
+
+\section{Analyse Bivariée }
+
+\subsection{Étude de la corrélation entre les variables quantitatives (deux à deux)}
+
+ Justification du choix des tests
+ 
+1. Les variables ne suivent pas toutes une distribution normale
+
+2. Le coefficient de Pearson nécessite la normalité des données
+
+3. Nous utiliserons donc le coefficient de Spearman (non paramétrique)
+
+4. Le test de Spearman est basé sur les rangs et ne nécessite pas la normalité
+
+5. Il mesure les relations monotones (pas seulement linéaires)
+
+\subsubsection{Nuage de points}
+
+
+```{r}
+# Nuage de points : Âge vs BMI
+plot(age, bmi,
+     main = "Nuage de points : Âge vs BMI",
+     xlab = "Âge", ylab = "BMI",
+     pch = 19, col = "blue", cex = 0.5)
+# Nuage de points : Âge vs Charges
+plot(age, charges,
+     main = "Nuage de points : Âge vs Charges",
+     xlab = "Âge", ylab = "Charges ($)",
+     pch = 19, col = "red", cex = 0.5)
+# Nuage de points : BMI vs Charges
+plot(bmi, charges,
+     main = "Nuage de points : BMI vs Charges",
+     xlab = "BMI", ylab = "Charges ($)",
+     pch = 19, col = "green", cex = 0.5)
+```
+
+\subsubsection{Calcul des coefficients de corrélation de Spearman}
+
+```{r}
+
+cat("Âge vs BMI:\n")
+cor(age, bmi, method = "spearman")
+cat("\n")
+
+cat("Âge vs Charges:\n")
+cor(age, charges, method = "spearman")
+cat("\n")
+
+cat("BMI vs Charges:\n")
+cor(bmi, charges, method = "spearman")
+cat("\n")
+
+
+```
+\subsubsection{Tests de corrélation de Spearman}
+
+```{r}
+
+cat("Test: Âge vs BMI\n")
+cor.test(age, bmi, method = "spearman", exact = FALSE)
+cat("\n")
+
+cat("Test: Âge vs Charges\n")
+cor.test(age, charges, method = "spearman", exact = FALSE)
+cat("\n")
+
+cat("Test: BMI vs Charges\n")
+cor.test(bmi, charges, method = "spearman", exact = FALSE)
+cat("\n")
+
+```
+\subsubsection{Matrice de corrélation de Spearman}
+
+```{r}
+cor(insurance[, c("age", "bmi", "charges")], method = "spearman")
+```
+
+
+\subsection{Étude de la dépendance de la variable cible par chacune des variables qualitatives}
+
+
+```{r}
+par(mfrow = c(1, 3))
+
+# Charges vs Sexe
+boxplot(charges ~ sex, data = insurance,
+        main = "Charges selon le sexe",
+        xlab = "Sexe", ylab = "Charges",
+        col = c("blue", "pink"))
+
+# Charges vs Statut fumeur
+boxplot(charges ~ smoker, data = insurance,
+        main = "Charges selon le statut fumeur",
+        xlab = "Fumeur", ylab = "Charges",
+        col = c("green", "red"))
+
+# Charges vs Région
+boxplot(charges ~ region, data = insurance,
+        main = "Charges selon la région",
+        xlab = "Région", ylab = "Charges",
+        col = rainbow(4))
+
+# Charges vs Enfants
+boxplot(charges ~ children, data = insurance,
+        main = "Charges selon nombre d'enfants ",
+        xlab = "Enfants", ylab = "Charges",
+        col = rainbow(6))
+```
+\subsection{Etudier la dependance de la variable cible par les deux variables qualitatives (sexe et smoker)}
+
+\subsection{Analyse descriptive}
+
+```{r}
+table_sex_smoker = table(sex, smoker)
+cat("=== Effectifs par combinaison sexe × smoker ===\n")
+print(table_sex_smoker)
+
+# Moyennes des charges par combinaison
+cat("\n=== Moyennes des charges par combinaison ===\n")
+moyennes = tapply(charges, 
+                   list(sex,smoker), 
+                   mean)
+print(moyennes)
+```
+
+
+\subsubsection{ANOVA à deux facteurs }
+
+```{r}
+cat("Modèle : charges ~ sex + smoker\n\n")
+
+# ANOVA sans interaction
+modele_anova = aov(charges ~ sex + smoker, data = insurance)
+print(summary(modele_anova))
+```
+\subsubsection{Test de l'interaction}
+```{r}
+# ANOVA avec interaction
+modele_interaction = aov(charges ~ sex * smoker, data = insurance)
+print(summary(modele_interaction))
+```
+\subsection{Étude de l'interaction entre les variables qualitatives explicatives }
+\subsubsection{Tests statistiques pour chaque variable qualitative}
+```{r}
+cat("=== Test t pour le sexe ===\n")
+t.test(charges ~ sex, data = insurance)
+
+cat("\nEffectifs et moyennes :\n")
+print(table(sex))
+print(tapply(charges,sex, mean))
+
+```
+
+```{r}
+
+cat("\n=== Test t pour le statut fumeur ===\n")
+t.test(charges ~ smoker, data = insurance)
+
+cat("\nEffectifs et moyennes :\n")
+print(table(smoker))
+print(tapply(charges,smoker, mean))
+
+```
+```{r}
+
+cat("\n=== ANOVA pour la région ===\n")
+anova_region = aov(charges ~ region, data = insurance)
+print(summary(anova_region))
+
+cat("\nEffectifs et moyennes :\n")
+print(table(region))
+print(tapply(charges, region, mean))
+
+# Test d'homogénéité des variances
+cat("\nTest de Bartlett pour l'homogénéité des variances :\n")
+print(bartlett.test(charges ~ region, data = insurance))
+
+```
+
+```{r}
+# Conversion de children en facteur
+insurance$children_f = as.factor(insurance$children)
+cat("Dimensions de charges:", length(charges), "\n")
+cat("Dimensions de children_f:", length(insurance$children_f), "\n")
+cat("\n=== ANOVA pour le nombre d'enfants ===\n")
+anova_children = aov(charges ~ insurance$children_f, data = insurance)
+print(summary(anova_children))
+
+cat("\nEffectifs et moyennes :\n")
+print(table(insurance$children_f))
+print(tapply(insurance$charges,insurance$children_f, mean))
+
+# Test d'homogénéité des variances
+cat("\nTest de Bartlett pour l'homogénéité des variances :\n")
+print(bartlett.test(insurance$charges ~ insurance$children_f, data = insurance))
+```
+
+
+\subsubsection{Étude de l'interaction entre les variables qualitatives explicatives}
+
+```{r}
+## Interaction sexe × statut fumeur
+
+
+# Création de la variable combinée
+insurance$sex_smoker = interaction(insurance$sex, insurance$smoker)
+
+# Effectifs
+cat("1. Effectifs par combinaison :\n")
+print(table(insurance$sex_smoker))
+
+# Moyennes
+cat("\n2. Moyennes des charges par combinaison :\n")
+moy_sex_smoker = tapply(insurance$charges, insurance$sex_smoker, mean)
+print(moy_sex_smoker)
+
+# Résumé statistique
+cat("\n3. Résumé statistique par combinaison :\n")
+print(tapply(insurance$charges, insurance$sex_smoker, summary))
+
+# ANOVA à deux facteurs avec interaction
+cat("\n4. ANOVA à deux facteurs avec interaction :\n")
+anova_interaction1 = aov(charges ~ sex * smoker, data = insurance)
+print(summary(anova_interaction1))
+
+boxplot(charges ~ sex_smoker, data = insurance,
+        main = "Charges par sexe et statut fumeur",
+        xlab = "Sexe × Fumeur", ylab = "Charges ($)",
+        col = c("lightblue", "lightpink", "lightgreen", "lightcoral"))
+```
+
+```{r}
+## Interaction sexe × nombre d'enfants
+
+# Création de la variable combinée
+insurance$sex_children = interaction(insurance$sex, insurance$children_f)
+
+# Effectifs
+cat("1. Effectifs par combinaison :\n")
+print(table(insurance$sex_children))
+
+# Moyennes
+cat("\n2. Moyennes des charges par combinaison :\n")
+moy_sex_children = tapply(insurance$charges, insurance$sex_children, mean)
+print(moy_sex_children)
+
+# ANOVA à deux facteurs avec interaction
+cat("\n3. ANOVA à deux facteurs avec interaction :\n")
+anova_interaction2  = aov(charges ~ sex * children_f, data = insurance)
+print(summary(anova_interaction2))
+```
+```{r}
+## Interaction sexe × Région 
+
+# Création de la variable combinée
+insurance$sex_region = interaction(insurance$sex, insurance$region)
+
+# Effectifs
+cat("1. Effectifs par combinaison :\n")
+print(table(insurance$sex_region))
+
+# Moyennes
+cat("\n2. Moyennes des charges par combinaison :\n")
+moy_sex_region = tapply(insurance$charges, insurance$sex_region, mean)
+print(moy_sex_region)
+
+# ANOVA à deux facteurs avec interaction
+cat("\n3. ANOVA à deux facteurs avec interaction :\n")
+anova_interaction3 = aov(charges ~ sex * region, data = insurance)
+print(summary(anova_interaction3))
+```
+
+
+```{r}
+## Interaction statut fumeur × nombre d'enfants
+
+# Création de la variable combinée
+insurance$smoker_children = interaction(insurance$smoker, insurance$children_f)
+
+# Effectifs
+cat("1. Effectifs par combinaison :\n")
+print(table(insurance$smoker_children))
+
+# Moyennes
+cat("\n2. Moyennes des charges par combinaison :\n")
+moy_smoker_children = tapply(insurance$charges, insurance$smoker_children, mean)
+print(moy_smoker_children)
+
+# ANOVA à deux facteurs avec interaction
+cat("\n3. ANOVA à deux facteurs avec interaction :\n")
+anova_interaction4 = aov(charges ~ smoker * children_f, data = insurance)
+print(summary(anova_interaction4))
+```
+
+```{r}
+## Interaction statut fumeur × Région
+
+# Création de la variable combinée
+insurance$smoker_region = interaction(insurance$smoker, insurance$region)
+
+# Effectifs
+cat("1. Effectifs par combinaison :\n")
+print(table(insurance$smoker_region))
+
+# Moyennes
+cat("\n2. Moyennes des charges par combinaison :\n")
+moy_sex_region = tapply(insurance$charges, insurance$smoker_region, mean)
+print(moy_sex_region)
+
+# ANOVA à deux facteurs avec interaction
+cat("\n3. ANOVA à deux facteurs avec interaction :\n")
+anova_interaction5 = aov(charges ~ smoker * region, data = insurance)
+print(summary(anova_interaction5))
+```
+
+```{r}
+## Interaction Nombre d'enfants × Région
+
+# Création de la variable combinée
+insurance$children_region = interaction(insurance$children_f, insurance$region)
+
+# Effectifs
+cat("1. Effectifs par combinaison :\n")
+print(table(insurance$children_region))
+
+# Moyennes
+cat("\n2. Moyennes des charges par combinaison :\n")
+moy_sex_region = tapply(insurance$charges, insurance$children_region, mean)
+print(moy_sex_region)
+
+# ANOVA à deux facteurs avec interaction
+cat("\n3. ANOVA à deux facteurs avec interaction :\n")
+anova_interaction6 = aov(charges ~ children * region, data = insurance)
+print(summary(anova_interaction6))
+```
+\section{Modèles Linéaires}
+
+\subsection{Régression Linéaire Multiple Classique (modele1)}
+
+\subsubsection{Construction du modèle initial}
+
+```{r}
+# Préparation des données
+# Création de variables indicatrices 
+insurance$sex_male = ifelse(insurance$sex == "male", 1, 0)
+insurance$smoker_yes = ifelse(insurance$smoker == "yes", 1, 0)
+insurance$children_num = as.numeric(insurance$children)
+
+# Conversion de la région en variables indicatrices 
+insurance$region_northeast = ifelse(insurance$region == "northeast", 1, 0)
+insurance$region_northwest = ifelse(insurance$region == "northwest", 1, 0)
+insurance$region_southeast = ifelse(insurance$region == "southeast", 1, 0)
+insurance$region_southwest = ifelse(insurance$region == "southwest", 1, 0)
+
+# Modèle linéaire multiple initial (modele1)
+modele1 = lm(charges ~ age + bmi + children_num + sex_male + smoker_yes + 
+                region_northeast + region_northwest + region_southeast, 
+              data = insurance)
+
+# Résumé du modèle
+summary(modele1)
+```
+
+```{r}
+##Diagnostic graphique du modèle (c
+par(mfrow = c(2, 2))
+plot(modele1)
+par(mfrow = c(1, 1))
+```
+\subsubsection{Test de normalité des résidus}
+
+```{r}
+R1 = residuals(modele1)
+shapiro.test(R1)
+
+# Graphique Q-Q comme dans le TP
+qqnorm(R1)
+qqline(R1)
+```
+\subsubsection{Sélection des variables significatives}
+
+
+```{r}
+# Élimination des variables non significatives (méthode descendante)
+
+# Étape 1: éliminer la variable la moins significative
+modele1_2 = lm(charges ~ age + bmi + children_num + sex_male + smoker_yes + 
+                  region_northeast + region_northwest, 
+                data = insurance)
+summary(modele1_2)
+
+# Étape 2: continuer avec l'élimination
+modele1_3 = lm(charges ~ age + bmi + children_num + smoker_yes + 
+                  region_northeast + region_northwest, 
+                data = insurance)
+summary(modele1_3)
+
+# Étape 3: modèle final après sélection
+modele1_final = lm(charges ~ age + bmi + smoker_yes + region_northeast, 
+                    data = insurance)
+summary(modele1_final)
+```
+\subsection{Régression Linéaire Améliorée (modele2)}
+
+\subsubsection{Modification 1 : Relation non linéaire avec l'âge}
+
+```{r}
+# Création de la variable age^2 
+insurance$age_sq = insurance$age^2
+
+# Modèle avec age et age^2
+modele2_temp1 = lm(charges ~ age + age_sq + bmi + smoker_yes + region_northeast, 
+                    data = insurance)
+summary(modele2_temp1)
+```
+
+\subsubsection{Modification 2 : Variable binaire pour BMI}
+```{r}
+ ##Création de la variable bmi30 
+insurance$bmi30 = ifelse(insurance$bmi >= 30, 1, 0)
+
+# Modèle avec bmi30
+modele2_temp2 = lm(charges ~ age + age_sq + bmi30 + smoker_yes + region_northeast, 
+                    data = insurance)
+summary(modele2_temp2)
+```
+\subsubsection{ Modification 3 : Effet d'interaction}
+
+```{r}
+# Modèle final avec interaction 
+modele2 = lm(charges ~ age + age_sq + bmi30 + smoker_yes + region_northeast + 
+                bmi30*smoker_yes, 
+              data = insurance)
+summary(modele2)
+```
+\subsubsection{Diagnostic et évaluation du modele2}
+
+```{r}
+# Diagnostic graphique
+par(mfrow = c(2, 2))
+plot(modele2)
+par(mfrow = c(1, 1))
+
+# Test de normalité
+R2 <- residuals(modele2)
+shapiro.test(R2)
+
+# Graphique Q-Q
+qqnorm(R2)
+qqline(R2)
+```
+\subsection{Comparaison des modèles}
+
+```{r}
+# Comparaison des R²
+cat("R² du modele1_final:", summary(modele1_final)$r.squared, "\n")
+cat("R² ajusté du modele1_final:", summary(modele1_final)$adj.r.squared, "\n\n")
+
+cat("R² du modele2:", summary(modele2)$r.squared, "\n")
+cat("R² ajusté du modele2:", summary(modele2)$adj.r.squared, "\n\n")
+
+# Test F pour comparer les modèles (comme dans le TP)
+anova(modele1_final, modele2)
+```
+\section{ Régression Pénalisée}
+
+\subsection{ Étude Bibliographique}
+
+\subsubsection{ Principe de la Régression Linéaire Pénalisée }
+
+La régression linéaire pénalisée, également appelée régularisation, est une technique qui modifie la méthode des moindres carrés ordinaires en ajoutant une contrainte sur la magnitude des coefficients estimés. Cette approche vise à résoudre deux problèmes principaux :
+\begin{itemize}
+\item\textbf{Colinéarité} : Lorsque les variables explicatives sont fortement corrélées entre elles, les estimateurs des moindres carrés peuvent avoir une variance très élevée.
+
+\item\textbf{Surajustement (overfitting)} : Lorsque le nombre de variables est important par rapport au nombre d'observations, le modèle peut s'ajuster trop parfaitement aux données d'apprentissage au détriment de sa capacité de généralisation.
+\end{itemize}
+L'idée centrale est d'ajouter un terme de pénalité à la fonction de coût des moindres carrés. La fonction à minimiser devient :
+
+Minimiser : $$ RSS(β)+λ×P(β) $$
+
+$$\text{RSS}(\beta) = \sum_{i=1}^{n} \left( y_i - \beta_0 - \sum_{j=1}^{p} \beta_j x_{ij} \right)^2$$ est la somme des carrés des résidus
+
+$$P(\beta)$$ est la fonction de pénalité
+
+$$\lambda \geq 0$$ est le paramètre de régularisation qui contrôle l'importance de la pénalité
+
+
+\subsubsection{Différents Types de Régression Pénalisée }
+\begin{itemize}
+\item\textbf{Régression Ridge (L2)}
+  \begin{itemize}
+  \item\textbf{Fonction de pénalité} : $$P(\beta) = \sum_{j=1}^{p} \beta_j^2$$
+  \item\textbf{Effet}: Réduit tous les coefficients sans les annuler complètement
+  \item\textbf{Avantages} :
+    \begin{itemize}
+    \item Gère bien la colinéarité
+    \item Toujours une solution unique
+    \item Meilleure stabilité numérique que les moindres carrés ordinaires
+    \end{itemize}
+  \item\textbf{Inconvénients :}
+    \begin{itemize}
+    \item Ne sélectionne pas les variables (tous les coefficients restent non nuls)
+    \item Moins interprétable quand $$p$$ est grand
+    \end{itemize}
+  \end{itemize}  
+
+\item\textbf{Régression Lasso (L1) }
+  \begin{itemize}
+  \item\textbf{Fonction de pénalité} : $$P(\beta) = \sum_{j=1}^{p} |\beta_j|$$
+  \item\textbf{Effet} : Peut annuler complètement certains coefficients, effectuant ainsi une sélection de variables
+  \item\textbf{Avantages :}
+    \begin{itemize}
+      \item Produit des modèles parcimonieux (peu de variables)
+      \item Plus interprétable
+      \item Bonnes propriétés théoriques
+      \end{itemize}  
+  \item\textbf{Inconvénients :}
+    \begin{itemize}
+    \item Peut sélectionner arbitrairement une variable parmi un groupe de variables corrélées
+    \item Problèmes de stabilité quand $$p > n$$
+    \end{itemize}
+  \end{itemize}  
+\item\textbf{Régression Elastic Net}
+  \begin{itemize}
+    \item\textbf{Combinaison de L1 et L2 }: $$P(\beta) = \alpha \sum_{j=1}^{p} |\beta_j| + (1-\alpha) \sum_{j=1}^{p} \beta_j^2$$
+    \item Compromis entre les propriétés de Ridge et Lasso
+    \item Particulièrement utile quand $$p > n$$ ou quand les variables sont fortement corrélées
+  \end{itemize}
+\end{itemize}  
+
+\subsubsection{Mise en Œuvre }
+
+La mise en œuvre pratique de la régression pénalisée implique généralement :
+\begin{itemize}
+\item\textbf{Standardisation des variables }: Nécessaire car la pénalité s'applique de manière égale à tous les coefficients.
+
+\item\textbf{Choix du paramètre $$\lambda$$} : Généralement par validation croisée pour minimiser l'erreur de prédiction.
+
+\item\textbf{Algorithmes d'optimisation :}
+  \begin{itemize}
+  \item\textbf{Ridge }: solution analytique directe
+
+  \item\textbf{Lasso} : algorithmes itératifs (coordinate descent, LARS)
+  \end{itemize}
+
+\item\textbf{Validation} : Utilisation de données de test ou validation croisée pour évaluer la performance.
+\end{itemize}
+\subsection{Application à Notre Modèle d'Assurance}
+
+\subsubsection{Préparation des Données}
+
+```{r}
+# Création d'une matrice de design sans l'intercept
+X = model.matrix(charges ~ age + bmi + children + sex + smoker + region - 1, 
+                  data = insurance)
+
+# Vérification des dimensions
+cat("Dimensions de X:", dim(X), "\n")
+
+# Variable réponse
+y = insurance$charges
+
+# Moyennes et écarts-types pour standardisation
+mean_age = mean(insurance$age)
+sd_age = sd(insurance$age)
+mean_bmi = mean(insurance$bmi)
+sd_bmi = sd(insurance$bmi)
+mean_children = mean(as.numeric(insurance$children))
+sd_children = sd(as.numeric(insurance$children))
+
+# Création de données standardisées
+insurance_std = insurance
+insurance_std$age_std = (insurance$age - mean_age) / sd_age
+insurance_std$bmi_std = (insurance$bmi - mean_bmi) / sd_bmi
+insurance_std$children_std = (as.numeric(insurance$children) - mean_children) / sd_children
+```
+
+\subsubsection{Méthode Manuelle pour Ridge}
+
+```{r}
+
+# Fonction pour Ridge regression manuelle (version simplifiée)
+ridge_manual = function(X, y, lambda) {
+  # Ajout de la pénalité Ridge à la matrice X'X
+  p <- ncol(X)
+  XtX = t(X) %*% X
+  penalite = lambda * diag(p)
+  
+  # Calcul des coefficients
+  beta = solve(XtX + penalite) %*% t(X) %*% y
+  
+  return(beta)
+}
+
+# Application avec un lambda choisi arbitrairement
+lambda_test = 1
+X_matrix = model.matrix(charges ~ age_std + bmi_std + children_std + 
+                          sex + smoker + region - 1, 
+                        data = insurance_std)
+
+# Calcul des coefficients Ridge
+coef_ridge = ridge_manual(X_matrix, y, lambda_test)
+cat("Coefficients Ridge (lambda =", lambda_test, "):\n")
+print(coef_ridge)
+```
+
+\subsubsection{Méthode Manuelle pour Lasso }
+
+```{r}
+
+# Fonction soft-thresholding (au cœur de Lasso)
+soft_threshold = function(z, gamma) {
+  if (gamma < abs(z)) {
+    if (z > 0) {
+      return(z - gamma)
+    } else {
+      return(z + gamma)
+    }
+  } else {
+    return(0)
+  }
+}
+
+# Algorithme de coordinate descent pour Lasso
+lasso_coordinate_descent = function(X, y, lambda, max_iter = 1000, tol = 1e-4) {
+  n = nrow(X)
+  p = ncol(X)
+  
+  # Standardisation de X et centrage de y
+  X_std = scale(X)
+  y_centered = y - mean(y)
+  
+  # Initialisation
+  beta = rep(0, p)
+  beta_old = rep(Inf, p)
+  iter = 0
+  
+  # Boucle principale
+  while (max(abs(beta - beta_old)) > tol && iter < max_iter) {
+    beta_old = beta
+    
+    for (j in 1:p) {
+      # Résidu partiel
+      r = y_centered - X_std[, -j, drop = FALSE] %*% beta[-j]
+      
+      # Mise à jour de beta_j
+      z = sum(X_std[, j] * r) / n
+      beta[j] = soft_threshold(z, lambda)
+    }
+    
+    iter <- iter + 1
+  }
+  
+  return(list(coefficients = beta, iterations = iter))
+}
+
+# Application
+coef_lasso = lasso_coordinate_descent(X_matrix, y, lambda = 10)
+cat("Coefficients Lasso (lambda = 10):\n")
+print(coef_lasso$coefficients)
+cat("Nombre d'itérations:", coef_lasso$iterations, "\n")
+```
+\subsubsection{Comparaison avec la Régression Linéaire Classique }
+
+```{r}
+# Régression linéaire classique pour comparaison
+modele_classique = lm(charges ~ age + bmi + children + sex + smoker + region, 
+                       data = insurance)
+
+# Extraction des coefficients
+coef_classique = coef(modele_classique)
+
+# Création d'un tableau comparatif
+comparaison_coefficients = data.frame(
+  Variable = names(coef_classique),
+  Classique = round(coef_classique, 4)
+)
+
+# Ajout des coefficients Ridge
+coef_ridge_df = data.frame(
+  Variable = colnames(X),
+  Ridge = round(coef_ridge, 4)
+)
+
+# Fusion des tableaux
+comparaison_complete = merge(comparaison_coefficients, coef_ridge_df, 
+                              by = "Variable", all = TRUE)
+
+# Renommer les lignes pour correspondre aux coefficients classiques
+rownames(comparaison_complete) = comparaison_complete$Variable
+
+cat("Comparaison des coefficients:\n")
+print(comparaison_complete)
+
+# Calcul de la norme des coefficients (sans intercept)
+if("(Intercept)" %in% rownames(comparaison_complete)) {
+  indices = which(rownames(comparaison_complete) != "(Intercept)")
+} else {
+  indices = 1:nrow(comparaison_complete)
+}
+
+norme_classique = sqrt(sum(comparaison_complete$Classique[indices]^2, na.rm = TRUE))
+norme_ridge <- sqrt(sum(comparaison_complete$Ridge[indices]^2, na.rm = TRUE))
+
+cat("\nNorme L2 des coefficients (sans intercept):\n")
+cat("Classique:", round(norme_classique, 4), "\n")
+cat("Ridge:    ", round(norme_ridge, 4), "\n")
+```
+
+\subsection{Interprétation des Résultats}
+
+\subsubsection{Effet de la Pénalisation}
+
+INTERPRÉTATION DES RÉSULTATS
+\textbf{1 - Effet de réduction des coefficients}
+  \begin{itemize}
+    \item\textbf{Ridge}: Réduction modérée de tous les coefficients
+    \item\textbf{Lasso}: Mise à zéro de certains coefficients (sélection de variables)
+    \end{itemize}
+
+\textbf{2- Variables sélectionnées par Lasso: }
+
+```{r}
+
+variables_significatives = which(abs(coef_lasso$coefficients) > 0.01)
+if (length(variables_significatives) > 0) {
+  cat("   Variables retenues:", colnames(X_matrix)[variables_significatives], "\n")
+} else {
+  cat("   Aucune variable significative avec ce lambda\n")
+}
+
+
+```
+
+ \textbf{ 3 - Impact sur la prédiction : }
+ \begin{itemize}
+  \item\textbf{Ridge}: Meilleure stabilité, moindre variance
+  \item\textbf{Lasso}: Modèle plus parcimonieux, plus interprétable
+  \end{itemize}
+
+\textbf{ 4 - Choix du paramètre lambda:}
+  \begin{itemize}
+    \item\textbf{Petit lambda}: Proche de la régression classique*
+    \item\textbf{Grand lambda}: Coefficients très réduits
+    \item\textbf{Optimal}: Déterminé par validation croisée
+  \end{itemize}
+
+\subsubsection{Recommandations pour l'Assureur }
+\textbf{RECOMMANDATIONS PRATIQUES}
+  \begin{itemize}
+    \item\textbf{Pour la tarification:}
+      \begin{itemize}
+        \item Utiliser Lasso pour identifier les variables vraiment importantes
+         \item Ridge peut être préféré si toutes les variables ont un sens métier
+        \end{itemize}
+      \item\textbf{Avantages opérationnels:}
+        \begin{itemize}
+          \item Modèles plus stables sur de nouvelles données
+          \item Réduction du risque de surtarification/soustarification
+        \end{itemize}
+      \item\textbf{Implémentation:}
+        \begin{itemize}
+          \item Standardiser toujours les variables avant application
+          \item Utiliser la validation croisée pour choisir lambda
+          \item Valider sur un échantillon test indépendant
+        \end{itemize}  
+      \end{itemize}  
+      
+\subsubsection{Limitations et Perspectives}
+\begin{itemize}
+  \item\textbf{Limitations de notre implémentation manuelle:}
+    \begin{itemize}
+      \item Approche simplifiée (pas d'optimisation du lambda)
+      \item Algorithme Lasso basique (convergence potentiellement lente)
+      \item Pas de validation croisée implémentée
+     \end{itemize}
+    \item\textbf{Perspectives d'amélioration:}
+      \begin{itemize}
+        \item Utiliser des packages spécialisés (glmnet, penalized)
+        \item Implémenter la validation croisée pour choisir lambda
+        \item Tester Elastic Net comme compromis Ridge-Lasso
+        \item Adapter pour les grands jeux de données (algorithmes optimisés)
+      \end{itemize} 
+\end{itemize}      
+
+\subsubsection{Conclusion}
+
+La régression pénalisée offre une alternative robuste à la régression linéaire classique, particulièrement utile dans le contexte de l'assurance où :
+\begin{itemize}
+\item La stabilité des prédictions est cruciale pour la rentabilité
+\item L'interprétabilité des modèles est importante pour la conformité réglementaire
+\item La gestion du risque nécessite des modèles qui généralisent bien
+\end{itemize}
+Le choix entre Ridge et Lasso dépend des objectifs :
+\begin{itemize}
+\item\textbf{Ridge}: quand on veut conserver toutes les variables mais réduire leur influence
+\item\textbf{Lasso} : quand on cherche à identifier les facteurs de risque les plus déterminants
+\end{itemize}
+Dans le contexte des charges médicales, la régularisation permet de construire des modèles plus robustes face à la variabilité des données et aux corrélations entre facteurs de risque (comme l'âge, le BMI et les habitudes de vie).
+
+\section{Analyse Multidimensionnelle}
+\subsection{Analyse en Composantes Principales (ACP) - Étude Bibliographique}
+
+\subsubsection{Définition et Objectifs}
+
+L'Analyse en Composantes Principales (ACP) est une méthode de réduction de dimension qui transforme un ensemble de $p$ variables corrélées en un nouvel ensemble de $k$ variables non corrélées appelées \textbf{composantes principales} (avec $k \leq p$).
+
+\textbf{Objectifs principaux :}
+\begin{itemize}
+  \item Réduire la dimensionnalité : $X \in \mathbb{R}^{n \times p} \rightarrow Z \in \mathbb{R}^{n \times k}$ où $k < p$
+  \item Conserver l'information maximale : maximiser la variance expliquée
+  \item Éliminer la colinéarité : $\text{Cov}(Z_i, Z_j) = 0$ pour $i \neq j$
+  \item Visualiser les structures sous-jacentes des données
+\end{itemize}
+
+\subsubsection{Principes Mathématiques Fondamentaux}
+
+Soit $X$ une matrice de données centrée de dimension $n \times p$, où :
+\begin{itemize}
+  \item $n$ : nombre d'observations
+  \item $p$ : nombre de variables
+  \item $x_{ij}$ : valeur de la variable $j$ pour l'observation $i$
+\end{itemize}
+
+\textbf{Étape 1 : Centrage et Réduction}
+
+Pour chaque variable $X_j$ :
+\[
+\tilde{x}_{ij} = \frac{x_{ij} - \bar{x}_j}{s_j}
+\]
+où $\bar{x}_j = \frac{1}{n}\sum_{i=1}^n x_{ij}$ et $s_j^2 = \frac{1}{n-1}\sum_{i=1}^n (x_{ij} - \bar{x}_j)^2$.
+La matrice centrée-réduite est notée $\tilde{X}$.
+
+\textbf{Étape 2 : Matrice de Variance-Covariance}
+
+La matrice de variance-covariance (ou de corrélation pour données standardisées) est :
+\[
+\Sigma = \frac{1}{n-1} \tilde{X}^T \tilde{X}
+\]
+où $\Sigma$ est une matrice symétrique $p \times p$.
+
+\textbf{Étape 3 : Décomposition Spectrale}
+
+L'ACP revient à résoudre le problème d'optimisation :
+\[
+\max_{u} \, \text{Var}(\tilde{X}u) = \max_{u} \, u^T \Sigma u \quad \text{sous la contrainte } \|u\| = 1
+\]
+Ce problème équivaut à la recherche des valeurs propres $\lambda$ et vecteurs propres $u$ de $\Sigma$ :
+\[
+\Sigma u = \lambda u
+\]
+Les valeurs propres sont ordonnées :
+\[
+\lambda_1 \geq \lambda_2 \geq \cdots \geq \lambda_p \geq 0
+\]
+
+\textbf{Étape 4 : Composantes Principales}
+
+La $k$-ième composante principale est donnée par :
+\[
+Z_k = \tilde{X} u_k = \sum_{j=1}^{p} u_{jk} \tilde{X}_j
+\]
+où $u_k$ est le $k$-ième vecteur propre.
+
+\textbf{Étape 5 : Variance Expliquée}
+
+La variance de la $k$-ième composante est :
+\[
+\text{Var}(Z_k) = \lambda_k
+\]
+Le pourcentage de variance totale expliquée par les $k$ premières composantes est :
+\[
+\frac{\sum_{i=1}^{k} \lambda_i}{\sum_{i=1}^{p} \lambda_i} \times 100\%
+\]
+
+\subsubsection{Formulation Mathématique de la Première Composante Principale}
+
+La première composante principale $Z_1$ est définie comme une combinaison linéaire des variables originales $X_1, X_2, \ldots, X_p$ :
+\[
+Z_1 = a_{11}X_1 + a_{12}X_2 + \cdots + a_{1p}X_p
+\]
+où :
+\begin{itemize}
+  \item $Z_1$ est la première composante principale
+  \item $X_j$ sont les variables originales ($j = 1, 2, \ldots, p$)
+  \item $a_{1j}$ sont les coefficients (charges factorielles) de la première composante
+  \item $p$ est le nombre total de variables
+\end{itemize}
+
+\subsubsection{ACP Pondérée}
+
+Dans certaines applications, il est nécessaire d'attribuer des poids $w_i$ différents aux observations. L'ACP pondérée consiste alors à résoudre le problème d'optimisation suivant :
+\[
+\max_{u} \sum_{i=1}^{n} w_i (x_i^T u)^2 \quad \text{sous la contrainte } \|u\| = 1
+\]
+où :
+\begin{itemize}
+  \item $x_i \in \mathbb{R}^p$ est le vecteur des variables pour l'observation $i$
+  \item $u \in \mathbb{R}^p$ est le vecteur directeur de la composante principale
+  \item $w_i > 0$ est le poids associé à l'observation $i$
+\end{itemize}
+
+Les poids sont généralement normalisés : $\sum_{i=1}^n w_i = 1$.
+
+Le problème d'optimisation se réécrit :
+\[
+\max_{u} \; u^T \left( \sum_{i=1}^{n} w_i x_i x_i^T \right) u
+\]
+
+Soit $X$ la matrice $n \times p$ des données et $W = \text{diag}(w_1, w_2, \ldots, w_n)$ la matrice diagonale des poids. La matrice de covariance pondérée s'écrit :
+\[
+\Sigma_w = X^T W X
+\]
+
+La solution est donnée par les vecteurs propres de $\Sigma_w$ :
+\[
+\Sigma_w u_k = \lambda_k u_k
+\]
+
+\subsubsection{Critères de Sélection du Nombre de Composantes}
+
+\begin{itemize}
+  \item \textbf{Critère de Kaiser (1960) :} retenir les composantes dont la valeur propre satisfait
+  \[
+    \lambda_k > 1
+  \]
+  applicable lorsque $\tilde{X}$ est la matrice de corrélation de données standardisées
+
+  \item \textbf{Critère du pourcentage de variance :} retenir $k$ composantes telles que
+  \[
+    \frac{\sum_{i=1}^{k} \lambda_i}{\sum_{i=1}^{p} \lambda_i} \geq \tau
+  \]
+  où $\tau$ est un seuil généralement fixé entre 70\% et 80\%
+
+  \item \textbf{Test du coude (Scree Plot) :} visualisation graphique où l'on cherche le
+  « coude » dans le diagramme des valeurs propres décroissantes
+\end{itemize}
+
+\subsubsection{Applications Pratiques en Assurance}
+
+Dans le contexte des charges médicales, l'ACP permet :
+\begin{itemize}
+  \item \textbf{Détection de risques latents :} identification de combinaisons de variables
+  qui constituent des facteurs de risque
+  \item \textbf{Simplification des modèles tarifaires :} réduction du nombre de variables
+  sans perte significative d'information
+  \item \textbf{Visualisation des segments de clientèle :} identification de groupes
+  homogènes d'assurés
+\end{itemize}
+
+\subsection{Application de l'ACP à nos Données d'Assurance}
+\subsubsection{Préparation des Données pour l'ACP}
+```{r}
+# Création de la base de données modifiée
+# Ajout des nouvelles variables construites dans la partie 2
+
+# Vérifier si les variables existent déjà, sinon les créer
+if (!"age_sq" %in% colnames(insurance)) {
+  insurance$age_sq <- insurance$age^2
+}
+
+if (!"bmi30" %in% colnames(insurance)) {
+  insurance$bmi30 <- as.numeric(insurance$bmi >= 30)
+}
+
+if (!"smoker_yes" %in% colnames(insurance)) {
+  insurance$smoker_yes <- as.numeric(insurance$smoker == "yes")
+}
+
+# Création de variables d'interaction
+if (!"bmi_smoker_interaction" %in% colnames(insurance)) {
+  insurance$bmi_smoker_interaction <- insurance$bmi30 * insurance$smoker_yes
+}
+
+# Sélection des variables pour l'ACP
+acp_variables <- c("age", "bmi", "age_sq", "bmi30", "smoker_yes", "bmi_smoker_interaction")
+
+# Conversion de children en numérique pour l'ACP
+insurance$children_num <- as.numeric(as.character(insurance$children))
+acp_variables <- c(acp_variables, "children_num")
+
+# Création du sous-ensemble de données
+acp_data <- insurance[, acp_variables]
+
+# Vérification des données
+cat("Dimensions des données pour l'ACP:", dim(acp_data), "\n")
+cat("Variables sélectionnées:", colnames(acp_data), "\n")
+```
+\subsubsection{Réalisation de l'ACP}
+```{r}
+# Standardisation des variables (centrage et réduction)
+acp_data_standard <- scale(acp_data)
+
+# Calcul de la matrice de corrélation
+matrice_correlation <- cor(acp_data_standard)
+
+# Test de Bartlett
+if (!require("psych")) install.packages("psych", quiet = TRUE)
+library(psych)
+cortest.bartlett(matrice_correlation, n = nrow(acp_data_standard))
+```
+
+\subsubsection{Calcul des Composantes Principales}
+```{r}
+# Décomposition en valeurs propres (approche manuelle)
+valeurs_propres <- eigen(matrice_correlation)$values
+vecteurs_propres <- eigen(matrice_correlation)$vectors
+
+cat("Valeurs propres:\n")
+print(round(valeurs_propres, 4))
+
+# Pourcentage de variance expliquée
+variance_expliquee <- (valeurs_propres / sum(valeurs_propres)) * 100
+variance_cumulee <- cumsum(variance_expliquee)
+
+cat("\nPourcentage de variance expliquée:\n")
+resultat_variance <- data.frame(
+  Composante = 1:length(valeurs_propres),
+  Valeur_Propre = round(valeurs_propres, 4),
+  Variance_Expliquee = round(variance_expliquee, 2),
+  Variance_Cumulee = round(variance_cumulee, 2)
+)
+print(resultat_variance)
+```
+
+\subsubsection{Sélection du Nombre de Composantes}
+```{r}
+# Critère de Kaiser : valeurs propres > 1
+composantes_kaiser <- sum(valeurs_propres > 1)
+cat("Nombre de composantes selon le critère de Kaiser (valeurs propres > 1):", 
+    composantes_kaiser, "\n")
+
+# Critère du pourcentage de variance expliquée (80%)
+composantes_80 <- which(variance_cumulee >= 80)[1]
+cat("Nombre de composantes pour expliquer au moins 80% de variance:", 
+    composantes_80, "\n")
+
+# Nous choisissons le maximum des deux critères
+n_composantes <- max(composantes_kaiser, composantes_80)
+cat("Nombre de composantes principales retenues:", n_composantes, "\n")
+```
+
+\subsubsection{Construction du Modèle sur Composantes Principales (modele3)}
+```{r}
+# Utilisation de prcomp pour l'ACP
+acp_result <- prcomp(acp_data_standard, center = TRUE, scale. = TRUE)
+
+# Extraction des composantes retenues
+composantes_retenues <- acp_result$x[, 1:n_composantes]
+colnames(composantes_retenues) <- paste0("CP", 1:n_composantes)
+
+# Création de la nouvelle base de données avec les composantes
+insurance_acp <- cbind(insurance, composantes_retenues)
+
+# Construction du modèle avec les composantes principales
+modele3 <- lm(charges ~ ., data = insurance_acp[, c("charges", paste0("CP", 1:n_composantes))])
+
+# Résumé du modèle
+cat("Résumé du modele3 (régression sur composantes principales):\n")
+print(summary(modele3))
+```
+
+\subsubsection{Étude Comparative des Trois Modèles}
+```{r}
+# modele1 : Régression linéaire classique
+if (!exists("modele1")) {
+  modele1 <- lm(charges ~ age + bmi + children + sex + smoker + region, 
+                data = insurance)
+}
+
+# modele2 : Régression améliorée avec interactions
+if (!exists("modele2")) {
+  modele2 <- lm(charges ~ age + age_sq + bmi30 + smoker + bmi30:smoker, 
+                data = insurance)
+}
+
+# modele3 : Déjà créé
+```
+```{r}
+# Fonction pour calculer les métriques de performance
+calculer_metriques <- function(modele, nom_modele) {
+  r_squared <- summary(modele)$r.squared
+  r_squared_adj <- summary(modele)$adj.r.squared
+  rmse <- sqrt(mean(residuals(modele)^2))
+  mae <- mean(abs(residuals(modele)))
+  aic <- AIC(modele)
+  n_params <- length(coef(modele))
+  
+  return(data.frame(
+    Modèle = nom_modele,
+    R2 = round(r_squared, 4),
+    R2_ajusté = round(r_squared_adj, 4),
+    RMSE = round(rmse, 2),
+    MAE = round(mae, 2),
+    AIC = round(aic, 2),
+    Paramètres = n_params
+  ))
+}
+
+# Calcul des métriques pour les trois modèles
+comparaison_performance <- rbind(
+  calculer_metriques(modele1, "modele1 (Classique)"),
+  calculer_metriques(modele2, "modele2 (Amélioré)"),
+  calculer_metriques(modele3, "modele3 (ACP)")
+)
+
+cat("Comparaison des performances des modèles:\n")
+print(comparaison_performance)
+```
+\subsection{Conclusion}
+La régression pénalisée et l'ACP offrent des approches complémentaires pour améliorer les modèles de prédiction des charges médicales. La régression pénalisée permet de gérer la colinéarité et le surapprentissage, tandis que l'ACP facilite la visualisation et l'interprétation des relations entre variables.
+
+Pour l'assureur, le choix du modèle dépend des objectifs spécifiques :
+\begin{itemize}
+\item\textbf{Prédiction pure} : modèle avec interactions (modele2)
+\item\textbf{Interprétabilité} : modèle linéaire simple (modele1)
+\item\textbf{Visualisation et réduction de dimension} : modèle sur composantes
+principales (modele3)
+\end{itemize}
+La combinaison de ces méthodes permet de construire des modèles robustes et interprétables pour une tarification optimale des polices d'assurance.
