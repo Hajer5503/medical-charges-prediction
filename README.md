@@ -1,4 +1,3 @@
-# medical-charges-prediction
 # Analyse Prédictive des Charges Médicales en Assurance
 
 ## Description
